@@ -83,8 +83,14 @@ abstract class WebViewInterceptor(
     fun createWebView(request: Request): WebView {
         return WebView(context).apply {
             setDefaultSettings()
-            // Avoid sending empty User-Agent, Chromium WebView will reset to default if empty
-            setUserAgent(request.header("User-Agent") ?: defaultUserAgentProvider())
+
+            val userAgent = if (WebViewUtil.isFingerprintSpooferActive(context)) {
+                WebViewUtil.getSpooferUserAgent()
+            } else {
+                // Avoid sending empty User-Agent, Chromium WebView will reset to default if empty
+                request.header("User-Agent") ?: defaultUserAgentProvider()
+            }
+            setUserAgent(userAgent)
         }
     }
 }

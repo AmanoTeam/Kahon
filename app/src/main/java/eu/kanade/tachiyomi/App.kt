@@ -1,12 +1,14 @@
 package eu.kanade.tachiyomi
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Application
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
 import android.os.Build
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
@@ -22,6 +24,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.util.DebugLogger
+import com.amanoteam.kad.Kad
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.createGraphFactory
 import eu.kanade.domain.base.BasePreferences
@@ -42,8 +45,11 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverKeyer
 import eu.kanade.tachiyomi.data.coil.MangaKeyer
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.network.KAD_PROXY_HOST
+import eu.kanade.tachiyomi.network.KadProxy
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
+import eu.kanade.tachiyomi.network.kadDohUrl
 import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.WebViewUtil
@@ -109,6 +115,20 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     private lateinit var scope: CoroutineScope
 
     private val disableIncognitoReceiver = DisableIncognitoReceiver()
+
+    @Suppress("DEPRECATION")
+    private val isMainProcess: Boolean by lazy {
+        val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            getProcessName()
+        } else {
+            getSystemService(ActivityManager::class.java)
+                .runningAppProcesses
+                ?.first()
+                ?.processName
+        }
+
+        name == packageName
+    }
 
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
@@ -183,6 +203,48 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             }
             LogcatLogger.install()
             LogcatLogger.loggers += AndroidLogcatLogger(minLogPriority)
+        }
+
+        if (isMainProcess && networkPreferences.fingerprintSpoofer.get() && WebViewUtil.supportsFingerprintSpoofer()) {
+            thread(name = "Kad", isDaemon = true) {
+                val connectivityManager = getSystemService(ConnectivityManager::class.java)
+                val systemProxy = connectivityManager.defaultProxy
+                    ?.takeIf { !it.host.isNullOrBlank() && it.port != 0 }
+
+                val webViewMajorVersion = WebViewUtil.getMajorVersion()
+
+                val arguments = buildList {
+                    add("--host=$KAD_PROXY_HOST")
+                    add("--port=${KadProxy.port}")
+
+                    webViewMajorVersion?.let {
+                        add("--target=chrome$it")
+                        add("--platform=android")
+                    }
+
+                    add("--cacert=${Kad.caBundle(this@App)}")
+                    add("--loglevel=${if (networkPreferences.verboseLogging.get()) "verbose" else "quiet"}")
+
+                    systemProxy?.let {
+                        add("--proxy=http://${it.host}:${it.port}")
+                    }
+
+                    connectivityManager.getLinkProperties(connectivityManager.activeNetwork)
+                        ?.dnsServers
+                        ?.mapNotNull { it.hostAddress?.let(::formatKadDnsServer) }
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.joinToString(",")
+                        ?.let { add("--dns-servers=$it") }
+
+                    kadDohUrl(networkPreferences.dohProvider.get())?.let { add("--doh-url=$it") }
+
+                    add("--retry=3")
+                }.toTypedArray()
+
+                logcat { "Kad args: ${arguments.joinToString(" ")}" }
+
+                Kad.kadMain(arguments)
+            }
         }
 
         initializeMigrator()
@@ -305,6 +367,15 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 registered = false
             }
         }
+    }
+}
+
+internal fun formatKadDnsServer(host: String): String {
+    val zone = host.substringAfter('%', "")
+    return when {
+        zone.isNotEmpty() -> "[${host.substringBefore('%')}]:53%$zone"
+        ':' in host -> "[$host]"
+        else -> host
     }
 }
 

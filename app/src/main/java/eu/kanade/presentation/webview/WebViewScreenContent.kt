@@ -2,10 +2,12 @@ package eu.kanade.presentation.webview
 
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
+import android.net.http.SslError
 import android.os.Message
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.widget.Toast
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -45,6 +48,8 @@ import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.util.system.WebViewUtil
+import eu.kanade.tachiyomi.util.system.applyFingerprintSpoofingScript
 import eu.kanade.tachiyomi.util.system.getHtml
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import eu.kanade.tachiyomi.util.system.setUserAgent
@@ -105,6 +110,8 @@ fun WebViewScreenContent(
     var showCloudflareHelp by remember { mutableStateOf(false) }
     var isActive by remember { mutableStateOf(true) }
 
+    val context = LocalContext.current
+
     DisposableEffect(Unit) {
         onDispose { isActive = false }
     }
@@ -113,6 +120,18 @@ fun WebViewScreenContent(
 
     val webClient = remember {
         object : AccompanistWebViewClient() {
+            override fun onReceivedSslError(
+                view: WebView,
+                handler: SslErrorHandler,
+                error: SslError,
+            ) {
+                if (WebViewUtil.isFingerprintSpooferActive(view.context)) {
+                    handler.proceed()
+                } else {
+                    super.onReceivedSslError(view, handler, error)
+                }
+            }
+
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 url?.let {
@@ -362,11 +381,19 @@ fun WebViewScreenContent(
                         WebView.setWebContentsDebuggingEnabled(true)
                     }
 
-                    // Header names keep the source's case, e.g. "User-Agent"
-                    val userAgent = headers.entries
-                        .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
-                        ?.value
-                    webView.setUserAgent(userAgent ?: defaultUserAgentProvider())
+                    val spooferActive = WebViewUtil.isFingerprintSpooferActive(context)
+                    val userAgent = if (spooferActive) {
+                        WebViewUtil.getSpooferUserAgent()
+                    } else {
+                        // Header names keep the source's case, e.g. "User-Agent"
+                        headers.entries
+                            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                            ?.value ?: defaultUserAgentProvider()
+                    }
+                    webView.setUserAgent(userAgent)
+                    if (spooferActive) {
+                        webView.applyFingerprintSpoofingScript()
+                    }
                 },
                 onDispose = { webView ->
                     val window = windowStack.find { it.webView == webView }
