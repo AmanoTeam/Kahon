@@ -115,6 +115,12 @@ class ReaderPreferences(
 
     val webtoonDisableZoomOut: Preference<Boolean> = preferenceStore.getBoolean("webtoon_disable_zoom_out", false)
 
+    val autoscrollInterval: Preference<Float> = preferenceStore.getFloat("autoscroll_interval", 3f)
+
+    val smoothAutoScroll: Preference<Boolean> = preferenceStore.getBoolean("smooth_autoscroll", true)
+
+    val showAutoscrollToggle: Preference<Boolean> = preferenceStore.getBoolean("show_autoscroll_toggle", false)
+
     // endregion
 
     // region Split two-page spread
@@ -203,10 +209,6 @@ class ReaderPreferences(
         "reader_navigation_overlay_on_start",
         false,
     )
-
-    val autoScroll: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_auto_scroll", false)
-
-    val autoScrollInterval: Preference<Int> = preferenceStore.getInt("pref_reader_auto_scroll_interval", 8)
 
     // endregion
 
@@ -405,8 +407,6 @@ class ReaderPreferences(
         const val WEBTOON_PADDING_MAX = 25
 
         const val MILLI_CONVERSION = 100
-
-        val AUTO_SCROLL_INTERVALS = 1..30
 
         val TapZones = listOf(
             MR.strings.label_default,
