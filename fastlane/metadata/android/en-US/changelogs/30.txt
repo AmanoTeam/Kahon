@@ -1,0 +1,2 @@
+* Update to Mihon Beta r8291
+* Fix app crashing on some devices

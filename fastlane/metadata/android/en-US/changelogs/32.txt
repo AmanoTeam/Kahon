@@ -1,0 +1,1 @@
+* Fix a crash when upgrading from a previous version

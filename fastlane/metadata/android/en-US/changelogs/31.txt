@@ -1,0 +1,4 @@
+* Update to Mihon Beta r8338
+* Fix the "Crop gutters" option not working in some cases
+* Improve WebView anti-detection
+
