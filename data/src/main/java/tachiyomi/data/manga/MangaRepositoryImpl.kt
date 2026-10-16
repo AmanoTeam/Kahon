@@ -265,6 +265,7 @@ class MangaRepositoryImpl(
                 remoteExtraInfo = update.extraInfo,
                 remoteTrackers = update.trackers,
                 remoteStats = update.stats,
+                userOverrideMetadata = update.overrideMetadata,
                 id = update.id,
             )
             true

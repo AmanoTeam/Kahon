@@ -60,6 +60,7 @@ import eu.kanade.tachiyomi.data.coil.ChapterThumbnailImage
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.ui.manga.ChapterList
+import eu.kanade.tachiyomi.ui.manga.MangaMetadataDraft
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -114,6 +115,9 @@ fun MangaScreen(
     onEditFetchIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
+    onEditStatusClicked: () -> Unit,
+    onEditMetadataClicked: () -> Unit,
+    onMetadataDraftChange: (MangaMetadataDraft) -> Unit,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -135,7 +139,6 @@ fun MangaScreen(
             context.copyToClipboard(it, it)
         }
     }
-
     if (!isTabletUi) {
         MangaScreenSmallImpl(
             state = state,
@@ -164,6 +167,9 @@ fun MangaScreen(
             onEditIntervalClicked = onEditFetchIntervalClicked,
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
+            onEditStatusClicked = onEditStatusClicked,
+            onEditMetadataClicked = onEditMetadataClicked,
+            onMetadataDraftChange = onMetadataDraftChange,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -201,6 +207,9 @@ fun MangaScreen(
             onEditIntervalClicked = onEditFetchIntervalClicked,
             onMigrateClicked = onMigrateClicked,
             onEditNotesClicked = onEditNotesClicked,
+            onEditStatusClicked = onEditStatusClicked,
+            onEditMetadataClicked = onEditMetadataClicked,
+            onMetadataDraftChange = onMetadataDraftChange,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -248,6 +257,9 @@ private fun MangaScreenSmallImpl(
     onEditIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
+    onEditStatusClicked: () -> Unit,
+    onEditMetadataClicked: () -> Unit,
+    onMetadataDraftChange: (MangaMetadataDraft) -> Unit,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -304,6 +316,8 @@ private fun MangaScreenSmallImpl(
                 onClickRefresh = onRefresh,
                 onClickMigrate = onMigrateClicked,
                 onClickEditNotes = onEditNotesClicked,
+                onClickEditMetadata = onEditMetadataClicked,
+                isEditingMetadata = state.isEditingMetadata,
                 actionModeCounter = state.selectedChapters.size,
                 onCancelActionMode = { onAllChapterSelected(false) },
                 onSelectAll = { onAllChapterSelected(true) },
@@ -380,6 +394,9 @@ private fun MangaScreenSmallImpl(
                             isStubSource = remember { state.source is StubSource },
                             onCoverClick = onCoverClicked,
                             doSearch = onSearch,
+                            onStatusClick = onEditStatusClicked,
+                            metadataDraft = state.metadataDraft,
+                            onMetadataDraftChange = onMetadataDraftChange,
                         )
                     }
 
@@ -413,6 +430,8 @@ private fun MangaScreenSmallImpl(
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
                             onEditNotes = onEditNotesClicked,
+                            metadataDraft = state.metadataDraft,
+                            onMetadataDraftChange = onMetadataDraftChange,
                         )
                     }
 
@@ -482,6 +501,9 @@ fun MangaScreenLargeImpl(
     onEditIntervalClicked: (() -> Unit)?,
     onMigrateClicked: (() -> Unit)?,
     onEditNotesClicked: () -> Unit,
+    onEditStatusClicked: () -> Unit,
+    onEditMetadataClicked: () -> Unit,
+    onMetadataDraftChange: (MangaMetadataDraft) -> Unit,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -531,6 +553,8 @@ fun MangaScreenLargeImpl(
                 onClickRefresh = onRefresh,
                 onClickMigrate = onMigrateClicked,
                 onClickEditNotes = onEditNotesClicked,
+                onClickEditMetadata = onEditMetadataClicked,
+                isEditingMetadata = state.isEditingMetadata,
                 onCancelActionMode = { onAllChapterSelected(false) },
                 actionModeCounter = state.selectedChapters.size,
                 onSelectAll = { onAllChapterSelected(true) },
@@ -606,6 +630,9 @@ fun MangaScreenLargeImpl(
                             isStubSource = remember { state.source is StubSource },
                             onCoverClick = onCoverClicked,
                             doSearch = onSearch,
+                            onStatusClick = onEditStatusClicked,
+                            metadataDraft = state.metadataDraft,
+                            onMetadataDraftChange = onMetadataDraftChange,
                         )
                         MangaActionRow(
                             favorite = state.manga.favorite,
@@ -627,6 +654,8 @@ fun MangaScreenLargeImpl(
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
                             onEditNotes = onEditNotesClicked,
+                            metadataDraft = state.metadataDraft,
+                            onMetadataDraftChange = onMetadataDraftChange,
                         )
                     }
                 },

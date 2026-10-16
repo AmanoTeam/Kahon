@@ -110,9 +110,21 @@ class UpdateMangaFromRemote(
     ): Boolean {
         val remoteTitle = remoteManga.title
 
+        val overrideBits = localManga.overrideMetadata
+        val titleOverridden = overrideBits and Manga.OVERRIDE_TITLE != 0L
+        val authorOverridden = overrideBits and Manga.OVERRIDE_AUTHOR != 0L
+        val artistOverridden = overrideBits and Manga.OVERRIDE_ARTIST != 0L
+        val descriptionOverridden = overrideBits and Manga.OVERRIDE_DESCRIPTION != 0L
+        val statusOverridden = overrideBits and Manga.OVERRIDE_STATUS != 0L
+        val remoteStatus = MangaStatus.fromCode(remoteManga.status)
+
         // if the manga isn't a favorite (or 'update titles' preference is enabled), set its title from source and update in db
         val title =
-            if (remoteTitle.isNotEmpty() && (!localManga.favorite || libraryPreferences.updateMangaTitles.get())) {
+            if (
+                !titleOverridden &&
+                remoteTitle.isNotEmpty() &&
+                (!localManga.favorite || libraryPreferences.updateMangaTitles.get())
+            ) {
                 remoteTitle
             } else {
                 null
@@ -140,9 +152,9 @@ class UpdateMangaFromRemote(
                 id = localManga.id,
                 title = title,
                 coverLastModified = coverLastModified,
-                author = remoteManga.author,
-                artist = remoteManga.artist,
-                description = remoteManga.description,
+                author = remoteManga.author.takeUnless { authorOverridden },
+                artist = remoteManga.artist.takeUnless { artistOverridden },
+                description = remoteManga.description.takeUnless { descriptionOverridden },
                 genre = remoteManga.genres.ifEmpty { null },
                 thumbnailUrl = thumbnailUrl,
                 altTitles = remoteManga.altTitles,
@@ -156,10 +168,11 @@ class UpdateMangaFromRemote(
                 extraInfo = remoteManga.extraInfo.toDomain(),
                 trackers = remoteManga.trackers.toDomain(),
                 stats = remoteManga.stats.toDomain(),
-                status = MangaStatus.fromCode(remoteManga.status),
+                status = remoteStatus.takeUnless { statusOverridden } ?: localManga.status,
                 updateStrategy = remoteManga.update_strategy,
                 initialized = true,
                 memo = remoteManga.memo,
+                overrideMetadata = overrideBits,
             ),
         )
         if (success && title != null) {

@@ -28,4 +28,5 @@ data class MangaRemoteUpdate(
     val memo: JsonObject,
     val initialized: Boolean,
     val coverLastModified: Instant?,
+    val overrideMetadata: Long? = null,
 )

@@ -44,6 +44,7 @@ object MangaMapper {
         userNotes: String,
         userReaderFlags: Long,
         userChapterFlags: Long,
+        userOverrideMetadata: Long,
         stateChapterLastUpdate: Instant?,
         stateChapterNextUpdate: Instant?,
         stateChapterFetchInterval: Long,
@@ -82,6 +83,7 @@ object MangaMapper {
         initialized = stateInitialized,
         notes = userNotes,
         memo = remoteMemo,
+        overrideMetadata = userOverrideMetadata,
     )
 
     fun mapLibraryManga(
@@ -112,6 +114,7 @@ object MangaMapper {
         userNotes: String,
         userReaderFlags: Long,
         userChapterFlags: Long,
+        userOverrideMetadata: Long,
         stateChapterLastUpdate: Instant?,
         stateChapterNextUpdate: Instant?,
         stateChapterFetchInterval: Long,
@@ -153,6 +156,7 @@ object MangaMapper {
             userNotes = userNotes,
             userReaderFlags = userReaderFlags,
             userChapterFlags = userChapterFlags,
+            userOverrideMetadata = userOverrideMetadata,
             stateChapterLastUpdate = stateChapterLastUpdate,
             stateChapterNextUpdate = stateChapterNextUpdate,
             stateChapterFetchInterval = stateChapterFetchInterval,
@@ -196,6 +200,7 @@ object MangaMapper {
         userNotes: String,
         userReaderFlags: Long,
         userChapterFlags: Long,
+        userOverrideMetadata: Long,
         stateChapterLastUpdate: Instant?,
         stateChapterNextUpdate: Instant?,
         stateChapterFetchInterval: Long,
@@ -231,6 +236,7 @@ object MangaMapper {
             userNotes = userNotes,
             userReaderFlags = userReaderFlags,
             userChapterFlags = userChapterFlags,
+            userOverrideMetadata = userOverrideMetadata,
             stateChapterLastUpdate = stateChapterLastUpdate,
             stateChapterNextUpdate = stateChapterNextUpdate,
             stateChapterFetchInterval = stateChapterFetchInterval,
