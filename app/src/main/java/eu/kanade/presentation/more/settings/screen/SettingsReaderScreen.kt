@@ -58,6 +58,11 @@ data object SettingsReaderScreen : SearchableSettings {
                 subtitle = stringResource(MR.strings.pref_show_navigation_mode_summary),
             ),
             Preference.PreferenceItem.SwitchPreference(
+                preference = readerPref.showAutoscrollToggle,
+                title = stringResource(MR.strings.pref_show_autoscroll_toggle),
+                subtitle = stringResource(MR.strings.pref_show_autoscroll_toggle_summary),
+            ),
+            Preference.PreferenceItem.SwitchPreference(
                 preference = readerPref.pageTransitions,
                 title = stringResource(MR.strings.pref_page_transitions),
             ),
@@ -69,7 +74,6 @@ data object SettingsReaderScreen : SearchableSettings {
             getDisplayGroup(readerPreferences = readerPref),
             getEInkGroup(readerPreferences = readerPref),
             getReadingGroup(readerPreferences = readerPref),
-            getAutoScrollGroup(readerPreferences = readerPref),
             getPagedGroup(readerPreferences = readerPref),
             getWebtoonGroup(readerPreferences = readerPref),
             getNavigationGroup(readerPreferences = readerPref),
@@ -184,21 +188,6 @@ data object SettingsReaderScreen : SearchableSettings {
                     preference = readerPreferences.alwaysShowChapterTransition,
                     title = stringResource(MR.strings.pref_always_show_chapter_transition),
                 ),
-            ),
-        )
-    }
-
-    @Composable
-    private fun getAutoScrollGroup(readerPreferences: ReaderPreferences): Preference.PreferenceGroup {
-        return Preference.PreferenceGroup(
-            title = stringResource(MR.strings.pref_auto_scroll),
-            preferenceItems = listOf(
-                Preference.PreferenceItem.SwitchPreference(
-                    preference = readerPreferences.autoScroll,
-                    title = stringResource(MR.strings.pref_auto_scroll_controls),
-                    subtitle = stringResource(MR.strings.pref_auto_scroll_controls_summary),
-                ),
-
             ),
         )
     }
