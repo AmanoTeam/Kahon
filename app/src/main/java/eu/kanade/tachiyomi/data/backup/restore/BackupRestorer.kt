@@ -10,12 +10,14 @@ import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
+import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.MangaRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.PreferenceRestorer
+import eu.kanade.tachiyomi.data.backup.restore.restorers.SavedSearchRestorer
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +53,7 @@ class BackupRestorer(
     private val preferenceRestorer: PreferenceRestorer,
     private val extensionStoreRestorer: ExtensionStoreRestorer,
     private val mangaRestorer: MangaRestorer,
+    private val savedSearchRestorer: SavedSearchRestorer,
     private val backupDecoder: BackupDecoder,
     private val sourceManager: SourceManager,
     private val stubSourceRepository: StubSourceRepository,
@@ -111,6 +114,9 @@ class BackupRestorer(
         if (options.categories) {
             restoreAmount += 1
         }
+        if (options.savedSearches) {
+            restoreAmount += 1
+        }
         if (options.appSettings) {
             restoreAmount += 1
         }
@@ -126,6 +132,9 @@ class BackupRestorer(
                 restoreCategories(backup.backupCategories)
             } else {
                 null
+            }
+            if (options.savedSearches) {
+                restoreSavedSearches(backup.backupSavedSearches)
             }
             if (options.appSettings) {
                 restoreAppPreferences(
@@ -169,6 +178,22 @@ class BackupRestorer(
         val progress = restoreProgress.incrementAndFetch()
         notifier.showRestoreProgress(
             context.stringResource(MR.strings.categories),
+            progress,
+            restoreAmount,
+            isSync,
+        )
+    }
+
+    @IgnorableReturnValue
+    private fun CoroutineScope.restoreSavedSearches(
+        backupSavedSearches: List<BackupSavedSearch>,
+    ) = launch {
+        ensureActive()
+        savedSearchRestorer.restoreSavedSearches(backupSavedSearches)
+
+        val progress = restoreProgress.incrementAndFetch()
+        notifier.showRestoreProgress(
+            context.stringResource(MR.strings.saved_searches),
             progress,
             restoreAmount,
             isSync,

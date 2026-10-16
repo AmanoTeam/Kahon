@@ -1,1 +1,7 @@
-ALTER TABLE extension_store ADD COLUMN icon_url TEXT;
+CREATE TABLE saved_search(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    source INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    query TEXT,
+    filters_json TEXT
+);
