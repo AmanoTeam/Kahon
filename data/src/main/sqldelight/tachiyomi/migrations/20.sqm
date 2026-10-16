@@ -1,1 +1,1 @@
-ALTER TABLE extension_store ADD COLUMN icon_url TEXT;
+ALTER TABLE manga ADD COLUMN user_override_metadata INTEGER NOT NULL DEFAULT 0;
