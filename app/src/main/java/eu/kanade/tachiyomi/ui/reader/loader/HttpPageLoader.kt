@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import android.content.Context
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -26,13 +27,14 @@ import java.util.concurrent.ConcurrentHashMap
  * Loader used to load chapters from an online source.
  */
 internal class HttpPageLoader(
+    context: Context,
     private val chapter: ReaderChapter,
     private val source: HttpSource,
-    private val chapterCache: ChapterCache,
+    chapterCache: ChapterCache,
     private val appScope: CoroutineScope,
     private val canLoadAhead: () -> Boolean,
     private val isBeingRead: () -> Boolean,
-) : PageLoader() {
+) : PageLoader(context, chapterCache) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val chunkProcessLock = Any()
@@ -299,6 +301,7 @@ internal class HttpPageLoader(
                     throw e
                 }
             }
+            page.bounds = chapterCache.getImageBounds(imageUrl)
             page.status = Page.State.Ready
         } catch (e: Throwable) {
             page.downloadStream = null

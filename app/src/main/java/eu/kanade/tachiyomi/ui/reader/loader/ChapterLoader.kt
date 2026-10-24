@@ -100,15 +100,16 @@ class ChapterLoader(
                 source,
                 downloadManager,
                 downloadProvider,
+                chapterCache,
             )
             source is LocalSource -> source.getFormat(chapter.chapter.toSChapter()).let { format ->
                 when (format) {
-                    is Format.Directory -> DirectoryPageLoader(format.file)
-                    is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
-                    is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
+                    is Format.Directory -> DirectoryPageLoader(context, chapterCache, format.file)
+                    is Format.Archive -> ArchivePageLoader(context, chapterCache, format.file.archiveReader(context))
+                    is Format.Epub -> EpubPageLoader(context, chapterCache, format.file.epubReader(context))
                 }
             }
-            source is HttpSource -> HttpPageLoader(chapter, source, chapterCache, appScope, canLoadAhead) {
+            source is HttpSource -> HttpPageLoader(context, chapter, source, chapterCache, appScope, canLoadAhead) {
                 isBeingRead(chapter)
             }
             source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))

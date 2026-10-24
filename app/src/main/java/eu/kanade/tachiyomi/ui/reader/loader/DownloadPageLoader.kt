@@ -9,19 +9,21 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import mihon.core.archive.archiveReader
+import mihon.data.cache.ChapterCache
 import tachiyomi.domain.manga.model.Manga
 
 /**
  * Loader used to load a chapter from the downloaded chapters.
  */
 internal class DownloadPageLoader(
-    private val context: Context,
+    context: Context,
     private val chapter: ReaderChapter,
     private val manga: Manga,
     private val source: Source,
     private val downloadManager: DownloadManager,
     private val downloadProvider: DownloadProvider,
-) : PageLoader() {
+    chapterCache: ChapterCache,
+) : PageLoader(context, chapterCache) {
 
     private var archivePageLoader: ArchivePageLoader? = null
 
@@ -49,20 +51,20 @@ internal class DownloadPageLoader(
     }
 
     private suspend fun getPagesFromArchive(file: UniFile): List<ReaderPage> {
-        val loader = ArchivePageLoader(file.archiveReader(context)).also { archivePageLoader = it }
-        return loader.getPages()
+        val loader = ArchivePageLoader(context, chapterCache, file.archiveReader(context)).also { archivePageLoader = it }
+        // Pages come out ready; send them back through loadPage so their bounds are found lazily
+        return loader.getPages().onEach { it.status = Page.State.Queue }
     }
 
     private suspend fun getPagesFromDirectory(): List<ReaderPage> {
         val files = downloadManager.getPageFiles(source, manga, chapter.chapter)
         return files.mapIndexed { index, file ->
-            ReaderPage(index) { file.openInputStream() }.apply {
-                status = Page.State.Ready
-            }
+            ReaderPage(index) { file.openInputStream() }
         }
     }
 
     override suspend fun loadPage(page: ReaderPage) {
         archivePageLoader?.loadPage(page)
+        loadPageBounds(page)
     }
 }

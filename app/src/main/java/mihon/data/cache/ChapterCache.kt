@@ -2,6 +2,7 @@ package mihon.data.cache
 
 import android.content.Context
 import android.text.format.Formatter
+import com.amanoteam.flare.Flare
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -47,10 +48,16 @@ class ChapterCache(
 
     private val images = TtlDiskCache(File(root, "images"), File(indexes, "images.index"), 1.days, scope)
 
+    private val imageBounds = TtlDiskCache(File(root, "bounds"), File(indexes, "bounds.index"), 1.days, scope)
+
+    /** Guards the native cropping calls of [Flare]. */
+    private val flareLock = Any()
+
     init {
         scope.launch {
             pageLists.warmUp()
             images.warmUp()
+            imageBounds.warmUp()
         }
     }
 
@@ -95,6 +102,29 @@ class ChapterCache(
     }
 
     /**
+     * Finds the content bands of the image stored in [input], without touching any file.
+     *
+     * @return IntArray of [left, top, width, height, bandCount, bandTop, bandHeight, ...], or null
+     * when the image cannot be processed.
+     */
+    fun findBands(input: File): IntArray? = synchronized(flareLock) {
+        runCatching { Flare.findBands(input.path) }
+            .onFailure { logcat(LogPriority.WARN, it) { "Failed to load flare" } }
+            .getOrNull()
+    }
+
+    /**
+     * Get the content bands of the image with the given url, when cached.
+     *
+     * @param imageUrl url of image.
+     * @return the bands flare found, or null when not cached or undecodable.
+     */
+    suspend fun getImageBounds(imageUrl: String): IntArray? = imageBounds.open(imageUrl)
+        ?.bufferedReader()
+        ?.useLines { it.firstOrNull() }
+        ?.toBandsOrNull()
+
+    /**
      * Stores the image [response] holds, and closes it.
      *
      * @param live also receives the bytes as they arrive.
@@ -103,7 +133,7 @@ class ChapterCache(
     suspend fun putImage(imageUrl: String, response: Response, live: DownloadStream? = null): File {
         response.body.use { body ->
             live?.reserve(body.contentLength())
-            return images.put(imageUrl) { out ->
+            val file = images.put(imageUrl) { out ->
                 body.source().use { source ->
                     val buffer = ByteArray(1 shl 16)
                     while (true) {
@@ -114,6 +144,20 @@ class ChapterCache(
                     }
                 }
             }
+
+            // Store the content bounds flare found for the image, so the reader can window it
+            // without re-encoding it
+            val bands = findBands(file)
+            try {
+                imageBounds.put(imageUrl) { out ->
+                    out.write(bands?.joinToString(",").orEmpty().toByteArray())
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                logcat(LogPriority.WARN, e) { "Failed to put image bounds into cache" }
+            }
+
+            return file
         }
     }
 
@@ -121,8 +165,15 @@ class ChapterCache(
      * Removes everything, returning how many entries there were.
      */
     @IgnorableReturnValue
-    suspend fun clear(): Int = pageLists.clear() + images.clear()
+    suspend fun clear(): Int = pageLists.clear() + images.clear() + imageBounds.clear()
 
     private val Chapter.key: String
         get() = "$mangaId$url"
 }
+
+/**
+ * Parses the bands flare found for an image, [left, top, width, height, count, bandTop,
+ * bandHeight, ...], or null when the entry is missing or malformed.
+ */
+private fun String.toBandsOrNull(): IntArray? =
+    runCatching { split(",").map(String::toInt).toIntArray() }.getOrNull()

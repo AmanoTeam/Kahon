@@ -154,7 +154,11 @@ class WebtoonViewer(val activity: ReaderActivity, val isContinuous: Boolean = tr
             }
         }
         settingsViewModel.longStrip.collectChanges(scope) { old, new ->
-            if (old != null && old.cropBorders != new.cropBorders) {
+            if (old != null &&
+                (old.cropBorders != new.cropBorders ||
+                    old.cropGutters != new.cropGutters ||
+                    old.cropGuttersMinimum != new.cropGuttersMinimum)
+            ) {
                 refreshAdapter()
             }
             if (old?.zoomOutDisabled != new.zoomOutDisabled) {
