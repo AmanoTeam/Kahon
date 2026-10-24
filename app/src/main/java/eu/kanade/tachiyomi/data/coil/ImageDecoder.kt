@@ -18,7 +18,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okio.BufferedSource
 import tachiyomi.core.common.util.system.ImageUtil
-import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
@@ -104,58 +103,80 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
      * [MAX_PAGE_BYTES]. They are never narrower than the view, so the page stays sharp unzoomed.
      */
     private suspend fun decodeStrips(): DecodeResult = stripDecodes.withPermit {
-        val (frame, isHdr, widths) = resources.source().use {
+        val cropRect = options.cropRect
+
+        var stripWidth = 0
+        var fullWidth = 0
+        var fullHeight = 0
+        val (frame, isHdr) = resources.source().use {
             ImageDecoder.open(it.inputStream()).use { dec ->
                 val bytesPerPixel = if (dec.isHdr) 8 else 4
-                val viewWidth = options.size.widthPx(options.scale) { dec.width }
+                val sourceWidth = cropRect?.let { it[0] + it[2] } ?: dec.width
+                val sourceHeight = cropRect?.let { it[1] + it[3] } ?: dec.height
+                val viewWidth = options.size.widthPx(options.scale) { sourceWidth }
                 val sampleSize = DecodeUtils.calculateInSampleSize(
-                    srcWidth = dec.width,
-                    srcHeight = dec.height,
+                    srcWidth = sourceWidth,
+                    srcHeight = sourceHeight,
                     dstWidth = viewWidth,
-                    dstHeight = options.size.heightPx(options.scale) { dec.height },
+                    dstHeight = options.size.heightPx(options.scale) { sourceHeight },
                     scale = options.scale,
                 )
-                val budgetWidth = sqrt(MAX_PAGE_BYTES.toDouble() / bytesPerPixel * dec.width / dec.height).toInt()
-                val stripWidth = maxOf(viewWidth, min(dec.width / sampleSize, budgetWidth))
+                val budgetWidth = sqrt(MAX_PAGE_BYTES.toDouble() / bytesPerPixel * sourceWidth / sourceHeight).toInt()
+                stripWidth = maxOf(viewWidth, minOf(sourceWidth / sampleSize, budgetWidth))
                     // Older GPUs can't draw a texture wider than this
                     .coerceAtMost(MAX_STRIP_WIDTH)
-                    .coerceIn(1, dec.width)
+                    .coerceIn(1, sourceWidth)
                 // ceil(width / decodeSample) >= stripWidth: strips only scale down
-                val decodeSample = (dec.width / stripWidth).coerceAtLeast(1)
-                Triple(dec.decode(null, decodeSample), dec.isHdr, stripWidth to dec.width)
+                val decodeSample = (sourceWidth / stripWidth).coerceAtLeast(1)
+                fullWidth = dec.width
+                fullHeight = dec.height
+                dec.decode(null, decodeSample) to dec.isHdr
             }
         }
-        val (stripWidth, pageWidth) = widths
         frame.use {
             val config = if (isHdr) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
             val bytesPerPixel = if (isHdr) 8 else 4
             val rowBytes = frame.width * bytesPerPixel
-            val scale = stripWidth.toFloat() / frame.width
+
+            val rect = cropRect ?: intArrayOf(0, 0, fullWidth, fullHeight, 1, 0, fullHeight)
+            val ratioX = frame.width.toFloat() / fullWidth
+            val ratioY = frame.height.toFloat() / fullHeight
+            val windowLeft = (rect[0] * ratioX).toInt().coerceIn(0, frame.width - 1)
+            val windowWidth = (rect[2] * ratioX).toInt().coerceIn(1, frame.width - windowLeft)
+            val windows = List(rect[4]) { band ->
+                val top = (rect[5 + 2 * band] * ratioY).toInt().coerceIn(0, frame.height - 1)
+                val height = (rect[6 + 2 * band] * ratioY).toInt().coerceIn(1, frame.height - top)
+                top to height
+            }
 
             // Strips of about the same size in bytes, so each takes about as long to upload
             val stripRows = (STRIP_BYTES / (stripWidth * bytesPerPixel)).coerceAtLeast(1)
-            val bandRows = (stripRows / scale).toInt().coerceIn(1, frame.height)
+            val scale = stripWidth.toFloat() / windowWidth
+            val bandRows = (stripRows / scale).toInt().coerceAtLeast(1)
             val matrix = Matrix().apply { setScale(scale, scale) }
             val band = createBitmap(frame.width, bandRows, config)
-            val strips = (0..<frame.height step bandRows).map { top ->
-                val rows = min(bandRows, frame.height - top)
-                if (rows != band.height) band.reconfigure(frame.width, rows, config)
-                band.copyPixelsFromBuffer(
-                    frame.image.duplicate().apply {
-                        position(top * rowBytes)
-                        limit((top + rows) * rowBytes)
-                    },
-                )
-                val strip = if (stripWidth < frame.width) {
-                    Bitmap.createBitmap(band, 0, 0, frame.width, rows, matrix, true)
-                } else {
-                    band
+            val cuts = mutableListOf<Bitmap>()
+            windows.forEach { (bandTop, bandHeight) ->
+                (bandTop..<bandTop + bandHeight step bandRows).forEach { rowsTop ->
+                    val rows = minOf(bandRows, bandTop + bandHeight - rowsTop)
+                    if (rows != band.height) band.reconfigure(frame.width, rows, config)
+                    band.copyPixelsFromBuffer(
+                        frame.image.duplicate().apply {
+                            position(rowsTop * rowBytes)
+                            limit((rowsTop + rows) * rowBytes)
+                        },
+                    )
+                    val strip = if (windowWidth == frame.width && stripWidth >= frame.width) {
+                        band
+                    } else {
+                        Bitmap.createBitmap(band, windowLeft, 0, windowWidth, rows, matrix, true)
+                    }
+                    // createBitmap returns a mutable bitmap despite its docs, and copy is the only way to an immutable one
+                    cuts += strip.copy(config, false).also { if (strip !== band) strip.recycle() }
                 }
-                // createBitmap returns a mutable bitmap despite its docs, and copy is the only way to an immutable one
-                strip.copy(config, false).also { if (strip !== band) strip.recycle() }
             }
             band.recycle()
-            DecodeResult(image = StripsImage(strips), isSampled = stripWidth < pageWidth)
+            DecodeResult(image = StripsImage(cuts), isSampled = stripWidth < windowWidth)
         }
     }
 
