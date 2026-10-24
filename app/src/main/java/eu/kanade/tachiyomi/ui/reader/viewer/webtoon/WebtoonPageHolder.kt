@@ -8,6 +8,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updateMargins
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
+import eu.kanade.tachiyomi.data.coil.resolveCropRect
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageErrorView
@@ -180,15 +181,25 @@ class WebtoonPageHolder(
     private suspend fun setImage() {
         progressIndicator.setProgress(0)
 
-        val streamFn = page?.stream ?: return
+        val page = page ?: return
+        val streamFn = page.stream ?: return
+        val bounds = page.bounds
+        val cropBorders = viewer.longStrip.cropBorders
+        val cropGutters = viewer.longStrip.cropGutters
+        val cropRectMinimum = viewer.longStrip.cropGuttersMinimum.dpToPx
 
         try {
             val buffer = withContext(Dispatchers.IO) { streamFn().use { Buffer().readFrom(it) } }
             // Splitting and merging decode the image, which is CPU work
-            val (source, isAnimated) = withContext(Dispatchers.Default) {
+            val (source, isAnimated, cropRect) = withContext(Dispatchers.Default) {
                 val source = viewer.simpleLongStrip.page.processStripImage(buffer)
                 val isAnimated = ImageUtil.isAnimatedAndSupported(source)
-                Pair(source, isAnimated)
+                val cropRect = if (isAnimated) {
+                    null
+                } else {
+                    resolveCropRect(bounds, source, cropBorders, cropGutters, cropRectMinimum)
+                }
+                Triple(source, isAnimated, cropRect)
             }
             withContext(Dispatchers.Main) {
                 frame.setImage(
@@ -197,7 +208,7 @@ class WebtoonPageHolder(
                     ReaderPageImageView.Config(
                         zoomDuration = viewer.general.doubleTapAnimDuration,
                         minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                        cropBorders = viewer.longStrip.cropBorders,
+                        cropRect = cropRect,
                     ),
                 )
                 removeErrorLayout()

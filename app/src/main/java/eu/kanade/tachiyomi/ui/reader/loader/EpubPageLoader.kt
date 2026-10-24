@@ -1,13 +1,18 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
-import eu.kanade.tachiyomi.source.model.Page
+import android.content.Context
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import mihon.core.archive.EpubReader
+import mihon.data.cache.ChapterCache
 
 /**
  * Loader used to load a chapter from a .epub file.
  */
-internal class EpubPageLoader(private val reader: EpubReader) : PageLoader() {
+internal class EpubPageLoader(
+    context: Context,
+    chapterCache: ChapterCache,
+    private val reader: EpubReader,
+) : PageLoader(context, chapterCache) {
 
     override var isLocal: Boolean = true
 
@@ -15,13 +20,13 @@ internal class EpubPageLoader(private val reader: EpubReader) : PageLoader() {
         return reader.getImagesFromPages().mapIndexed { i, path ->
             ReaderPage(i).apply {
                 stream = { reader.getInputStream(path)!! }
-                status = Page.State.Ready
             }
         }
     }
 
     override suspend fun loadPage(page: ReaderPage) {
         check(!isRecycled)
+        loadPageBounds(page)
     }
 
     override fun recycle() {
