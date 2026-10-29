@@ -497,11 +497,9 @@
     <string name="pref_verbose_logging">বিশদ লগিং</string>
     <string name="pref_verbose_logging_summary">চিষ্টেম লগলৈ বিশদ লগ প্ৰিন্ট কৰে (এপ কাৰ্য্যক্ষমতা হ্ৰাস কৰে)</string>
     <string name="pref_debug_info">ডিবাগ তথ্য</string>
-    <string name="whats_new">নতুন কি</string>
     <string name="website">ৱেবছাইট</string>
     <string name="version">সংস্কৰণ</string>
     <string name="licenses">মুক্ত উৎস লাইচেন্স</string>
-    <string name="privacy_policy">গোপনীয়তা নীতি</string>
     <string name="check_for_updates">আপডেটৰ বাবে পৰীক্ষা কৰক</string>
     <string name="label_downloaded_only">কেৱল ডাউনলোড কৰা</string>
     <string name="notification_incognito_text">ইনকগনিটো মোড নিষ্ক্ৰিয় কৰক</string>
