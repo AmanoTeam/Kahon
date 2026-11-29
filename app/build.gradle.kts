@@ -62,6 +62,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("$projectDir/jni/CMakeLists.txt")
+            version = "4.1.2"
         }
     }
 
