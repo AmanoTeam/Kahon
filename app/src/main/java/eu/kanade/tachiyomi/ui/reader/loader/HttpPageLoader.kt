@@ -38,6 +38,8 @@ internal class HttpPageLoader(
     private val chunkProcessLock = Any()
     private var chunkProcessJob: Job? = null
     private val downloadJobs = ConcurrentHashMap<Int, Job>()
+    private val retainedPageCounts = ConcurrentHashMap<Int, Int>()
+    private val retainedPagesLock = Any()
 
     /** The page being read, which downloads are planned around. */
     @Volatile
@@ -90,7 +92,11 @@ internal class HttpPageLoader(
                     val continueLoading = chunks.take(3).flatten().map { it.index }.toSet()
                     // Not removed: a cancelled download keeps its page's status until it ends, so a new one queues
                     // behind it
-                    downloadJobs.filterKeys { it !in continueLoading }.values.forEach { it.cancel() }
+                    synchronized(retainedPagesLock) {
+                        downloadJobs.filterKeys { it !in continueLoading && !retainedPageCounts.containsKey(it) }
+                            .values
+                            .forEach { it.cancel() }
+                    }
                 }
             }
         }
@@ -110,6 +116,20 @@ internal class HttpPageLoader(
         // Automatically retry failed pages when subscribed to this page
         if (page.status is Page.State.Error) {
             page.status = Page.State.Queue
+        }
+    }
+
+    override fun retainPage(page: ReaderPage) {
+        synchronized(retainedPagesLock) {
+            retainedPageCounts.merge(page.index, 1) { count, _ -> count + 1 }
+        }
+    }
+
+    override fun releasePage(page: ReaderPage) {
+        synchronized(retainedPagesLock) {
+            retainedPageCounts.computeIfPresent(page.index) { _, count ->
+                if (count <= 1) null else count - 1
+            }
         }
     }
 
@@ -135,6 +155,9 @@ internal class HttpPageLoader(
         super.recycle()
         scope.cancel()
         downloadJobs.clear()
+        synchronized(retainedPagesLock) {
+            retainedPageCounts.clear()
+        }
 
         // Cache current page list progress for online chapters to allow a faster reopen
         chapter.pages?.let { pages ->

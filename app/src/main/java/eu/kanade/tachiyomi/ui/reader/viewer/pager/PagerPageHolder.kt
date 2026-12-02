@@ -87,24 +87,29 @@ class PagerPageHolder(
     private suspend fun loadPageAndProcessStatus() {
         val loader = page.chapter.pageLoader ?: return
 
-        supervisorScope {
-            launch(Dispatchers.IO) {
-                loader.loadPage(page)
-            }
-            page.statusFlow.collectLatest { state ->
-                when (state) {
-                    Page.State.Queue -> setQueued()
-                    Page.State.LoadPage -> setLoading()
-                    Page.State.DownloadImage -> {
-                        setDownloading()
-                        page.progressFlow.collectLatest { value ->
-                            progressIndicator?.setProgress(value)
+        loader.retainPage(page)
+        try {
+            supervisorScope {
+                launch(Dispatchers.IO) {
+                    loader.loadPage(page)
+                }
+                page.statusFlow.collectLatest { state ->
+                    when (state) {
+                        Page.State.Queue -> setQueued()
+                        Page.State.LoadPage -> setLoading()
+                        Page.State.DownloadImage -> {
+                            setDownloading()
+                            page.progressFlow.collectLatest { value ->
+                                progressIndicator?.setProgress(value)
+                            }
                         }
+                        Page.State.Ready -> setImage()
+                        is Page.State.Error -> setError(state.error)
                     }
-                    Page.State.Ready -> setImage()
-                    is Page.State.Error -> setError(state.error)
                 }
             }
+        } finally {
+            loader.releasePage(page)
         }
     }
 
