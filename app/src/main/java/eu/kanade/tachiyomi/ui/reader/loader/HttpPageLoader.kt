@@ -34,6 +34,8 @@ internal class HttpPageLoader(
     private val chunkProcessLock = Any()
     private var chunkProcessJob: Job? = null
     private val downloadJobs = ConcurrentHashMap<Int, Job>()
+    private val retainedPageCounts = ConcurrentHashMap<Int, Int>()
+    private val retainedPagesLock = Any()
 
     override var isLocal: Boolean = false
 
@@ -80,8 +82,24 @@ internal class HttpPageLoader(
         if (page.index !in pages.indices) return@withContext
         pages.loadByRollingChunked(page.index, 3, 5) { chunks ->
             val continueLoading = chunks.take(2).flatten().map { it.index }.toSet()
-            downloadJobs.keys.filter { it !in continueLoading }
-                .forEach { downloadJobs.remove(it)?.cancel() }
+            synchronized(retainedPagesLock) {
+                downloadJobs.keys.filter { it !in continueLoading && !retainedPageCounts.containsKey(it) }
+                    .forEach { downloadJobs.remove(it)?.cancel() }
+            }
+        }
+    }
+
+    override fun retainPage(page: ReaderPage) {
+        synchronized(retainedPagesLock) {
+            retainedPageCounts.merge(page.index, 1) { count, _ -> count + 1 }
+        }
+    }
+
+    override fun releasePage(page: ReaderPage) {
+        synchronized(retainedPagesLock) {
+            retainedPageCounts.computeIfPresent(page.index) { _, count ->
+                if (count <= 1) null else count - 1
+            }
         }
     }
 
@@ -102,6 +120,9 @@ internal class HttpPageLoader(
         super.recycle()
         scope.cancel()
         downloadJobs.clear()
+        synchronized(retainedPagesLock) {
+            retainedPageCounts.clear()
+        }
 
         // Cache current page list progress for online chapters to allow a faster reopen
         chapter.pages?.let { pages ->
