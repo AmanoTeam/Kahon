@@ -1152,6 +1152,7 @@ open class WebGpuViewer(
 
         synchronized(lock) {
             if (!pageInCache(page)) return
+            loader.retainPage(page.page)
             page.state = PageState.LOADING
         }
 
@@ -1226,6 +1227,7 @@ open class WebGpuViewer(
                 }
             }
         }
+        watch.invokeOnCompletion { loader.releasePage(page.page) }
         synchronized(lock) {
             watchJobs.remove(pageKey(page))?.cancel()
             watchJobs[pageKey(page)] = watch
