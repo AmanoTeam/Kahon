@@ -12,9 +12,17 @@ interface CategoryRepository {
 
     fun getAllAsFlow(): Flow<List<Category>>
 
+    suspend fun getAllVisible(): List<Category>
+
+    fun getAllVisibleAsFlow(): Flow<List<Category>>
+
     suspend fun getCategoriesByMangaId(mangaId: Long): List<Category>
 
     fun getCategoriesByMangaIdAsFlow(mangaId: Long): Flow<List<Category>>
+
+    suspend fun getVisibleCategoriesByMangaId(mangaId: Long): List<Category>
+
+    fun getVisibleCategoriesByMangaIdAsFlow(mangaId: Long): Flow<List<Category>>
 
     suspend fun getCategoriesByMangaIds(mangaIds: List<Long>): Map<Long, List<Category>>
 
@@ -23,6 +31,8 @@ interface CategoryRepository {
     suspend fun insertAll(categories: List<NewCategory>)
 
     suspend fun updateName(categoryId: Long, name: String)
+
+    suspend fun updateHidden(categoryId: Long, hidden: Boolean)
 
     suspend fun updateFlags(categoryId: Long, flags: Long)
 
