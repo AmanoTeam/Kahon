@@ -16,6 +16,8 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.DragHandle
 import mihon.icons.materialsymbols.rounded.Edit
+import mihon.icons.materialsymbols.roundedfilled.Visibility
+import mihon.icons.materialsymbols.roundedfilled.VisibilityOff
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 import tachiyomi.domain.category.model.Category
 import tachiyomi.i18n.MR
@@ -27,6 +29,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 fun ReorderableCollectionItemScope.CategoryListItem(
     category: Category,
     onRename: () -> Unit,
+    onHide: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -57,6 +60,18 @@ fun ReorderableCollectionItemScope.CategoryListItem(
                 Icon(
                     imageVector = MaterialSymbols.Rounded.Edit,
                     contentDescription = stringResource(MR.strings.action_rename_category),
+                )
+            }
+            IconButton(onClick = onHide) {
+                Icon(
+                    imageVector = if (category.hidden) {
+                        MaterialSymbols.RoundedFilled.Visibility
+                    } else {
+                        MaterialSymbols.RoundedFilled.VisibilityOff
+                    },
+                    contentDescription = stringResource(
+                        if (category.hidden) MR.strings.action_show else MR.strings.action_hide,
+                    ),
                 )
             }
             IconButton(onClick = onDelete) {

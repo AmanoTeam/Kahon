@@ -38,6 +38,18 @@ class CategoryRepositoryImpl(
             .subscribeToList()
     }
 
+    override suspend fun getAllVisible(): List<Category> {
+        return database.categoryQueries
+            .getVisibleCategories(::mapCategory)
+            .awaitAsList()
+    }
+
+    override fun getAllVisibleAsFlow(): Flow<List<Category>> {
+        return database.categoryQueries
+            .getVisibleCategories(::mapCategory)
+            .subscribeToList()
+    }
+
     override suspend fun getCategoriesByMangaId(mangaId: Long): List<Category> {
         return database.categoryQueries
             .getCategoriesByMangaId(mangaId, ::mapCategory)
@@ -50,10 +62,22 @@ class CategoryRepositoryImpl(
             .subscribeToList()
     }
 
+    override suspend fun getVisibleCategoriesByMangaId(mangaId: Long): List<Category> {
+        return database.categoryQueries
+            .getVisibleCategoriesByMangaId(mangaId, ::mapCategory)
+            .awaitAsList()
+    }
+
+    override fun getVisibleCategoriesByMangaIdAsFlow(mangaId: Long): Flow<List<Category>> {
+        return database.categoryQueries
+            .getVisibleCategoriesByMangaId(mangaId, ::mapCategory)
+            .subscribeToList()
+    }
+
     override suspend fun getCategoriesByMangaIds(mangaIds: List<Long>): Map<Long, List<Category>> {
         return database.categoryQueries
-            .getCategoriesByMangaIds(mangaIds) { mangaId, id, name, order, flags ->
-                mangaId to mapCategory(id, name, order, flags)
+            .getCategoriesByMangaIds(mangaIds) { mangaId, id, name, order, flags, hidden ->
+                mangaId to mapCategory(id, name, order, flags, hidden)
             }
             .awaitAsList()
             .groupBy({ it.first }, { it.second })
@@ -71,6 +95,10 @@ class CategoryRepositoryImpl(
 
     override suspend fun updateName(categoryId: Long, name: String) {
         database.categoryQueries.updateName(name = name, id = categoryId)
+    }
+
+    override suspend fun updateHidden(categoryId: Long, hidden: Boolean) {
+        database.categoryQueries.updateHidden(hidden = if (hidden) 1L else 0L, id = categoryId)
     }
 
     override suspend fun updateFlags(categoryId: Long, flags: Long) {
@@ -103,12 +131,14 @@ class CategoryRepositoryImpl(
         name: String,
         order: Long,
         flags: Long,
+        hidden: Long,
     ): Category {
         return Category(
             id = id,
             name = name,
             order = order,
             flags = flags,
+            hidden = hidden == 1L,
         )
     }
 }
