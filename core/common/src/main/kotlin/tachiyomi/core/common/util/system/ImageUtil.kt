@@ -57,6 +57,7 @@ object ImageUtil {
                 ImageDecoder.Format.HEIF -> ImageType.HEIF
                 ImageDecoder.Format.JXL -> ImageType.JXL
                 ImageDecoder.Format.JP2 -> ImageType.JP2
+                ImageDecoder.Format.TIFF -> ImageType.TIFF
                 else -> null
             }
         } catch (e: Exception) {
@@ -97,7 +98,7 @@ object ImageUtil {
         PNG("image/png", "png"),
         WEBP("image/webp", "webp"),
         JP2("image/jp2", "jp2"),
-        JPX("image/jpx", "jpx"),
+        TIFF("image/tiff", "tif"),
     }
 
     /**
