@@ -198,6 +198,7 @@ class ImageDecoder(private val resources: ImageSource, private val options: Opti
                 ImageUtil.ImageType.JXL,
                 ImageUtil.ImageType.HEIF,
                 ImageUtil.ImageType.JP2,
+                ImageUtil.ImageType.TIFF,
                 -> true
 
                 else -> false
