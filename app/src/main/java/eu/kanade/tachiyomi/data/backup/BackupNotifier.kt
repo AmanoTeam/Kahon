@@ -44,6 +44,9 @@ class BackupNotifier(
         setAutoCancel(false)
     }
 
+    /** Leaves out restore notifications, for a sync nobody asked for. */
+    var silentRestore = false
+
     private fun NotificationCompat.Builder.show(id: Int) {
         context.notify(id, build())
     }
@@ -120,7 +123,7 @@ class BackupNotifier(
             )
         }
 
-        builder.show(Notifications.ID_RESTORE_PROGRESS)
+        if (!silentRestore) builder.show(Notifications.ID_RESTORE_PROGRESS)
 
         return builder
     }
@@ -143,6 +146,8 @@ class BackupNotifier(
         file: String?,
         sync: Boolean,
     ) {
+        if (silentRestore) return
+
         val contentTitle = if (sync) {
             context.stringResource(MR.strings.library_sync_complete)
         } else {

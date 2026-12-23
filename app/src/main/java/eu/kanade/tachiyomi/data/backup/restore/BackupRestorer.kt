@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.backup.model.RestoreMerge
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -64,6 +65,7 @@ class BackupRestorer(
         fun create(notifier: BackupNotifier, isSync: Boolean): BackupRestorer
     }
 
+    private var merge = RestoreMerge.ADD
     private var restoreAmount = 0
     private val restoreProgress = AtomicInt(0)
     private val errors = CopyOnWriteArrayList<Pair<Date, String>>()
@@ -73,7 +75,16 @@ class BackupRestorer(
      */
     private var sourceMapping: Map<Long, String> = emptyMap()
 
-    suspend fun restore(uri: Uri, options: RestoreOptions) {
+    /**
+     * @return how many entries could not be restored.
+     */
+    @IgnorableReturnValue
+    suspend fun restore(
+        uri: Uri,
+        options: RestoreOptions,
+        merge: RestoreMerge = if (isSync) RestoreMerge.NEWEST_CHANGE else RestoreMerge.ADD,
+    ): Int {
+        this.merge = merge
         val startTime = System.currentTimeMillis()
 
         restoreFromFile(uri, options)
@@ -98,6 +109,7 @@ class BackupRestorer(
             logFile.name,
             isSync,
         )
+        return errors.size
     }
 
     private suspend fun restoreFromFile(uri: Uri, options: RestoreOptions) {
@@ -111,7 +123,10 @@ class BackupRestorer(
             restoreSourceNames(backupMaps)
             restoreAmount += entryCount
         }
-        if (options.categories) {
+        // A v2 sync has already brought the categories in line. Adding any that are missing by name would undo
+        // deletions and renames made on this device.
+        val addCategories = options.categories && merge != RestoreMerge.HIGHEST_VERSION
+        if (addCategories) {
             restoreAmount += 1
         }
         if (options.savedSearches) {
@@ -128,7 +143,7 @@ class BackupRestorer(
         }
 
         coroutineScope {
-            val restoreCategoriesJob = if (options.categories) {
+            val restoreCategoriesJob = if (addCategories) {
                 restoreCategories(backup.backupCategories)
             } else {
                 null
@@ -213,7 +228,7 @@ class BackupRestorer(
             .collect { chunk ->
                 val restoredAsBatch = try {
                     ensureActive()
-                    mangaRestorer.restore(chunk, backupCategories)
+                    mangaRestorer.restore(chunk, backupCategories, merge)
                     true
                 } catch (e: Exception) {
                     ensureActive()
@@ -228,7 +243,7 @@ class BackupRestorer(
                         ensureActive()
 
                         try {
-                            mangaRestorer.restore(listOf(it), backupCategories)
+                            mangaRestorer.restore(listOf(it), backupCategories, merge)
                         } catch (e: Exception) {
                             ensureActive()
                             val sourceName = sourceMapping[it.source] ?: it.source.toString()

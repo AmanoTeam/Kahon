@@ -3,7 +3,17 @@ CREATE TABLE category(
     name TEXT NOT NULL,
     `order` INTEGER NOT NULL UNIQUE,
     flags INTEGER NOT NULL,
-    hidden INTEGER NOT NULL DEFAULT 0
+    hidden INTEGER NOT NULL DEFAULT 0,
+    state_sync_uid INTEGER NOT NULL DEFAULT 0,
+    state_sync_version INTEGER NOT NULL DEFAULT 0,
+    state_sync_modified_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE category_deletion(
+    uid INTEGER NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    deleted_version INTEGER NOT NULL,
+    pending INTEGER NOT NULL
 );
 
 -- Insert system category
@@ -16,6 +26,52 @@ BEGIN SELECT CASE
         RAISE(ABORT, "System category can't be deleted")
     END;
 END;
+
+CREATE TRIGGER category_sync_inserted AFTER INSERT ON category
+WHEN new.id > 0
+BEGIN
+    UPDATE category SET
+        state_sync_uid = CASE WHEN new.state_sync_uid = 0 THEN random() & 9223372036854775807 ELSE new.state_sync_uid END,
+        -- A category made again under a deleted one's name has to outrank the deletion
+        state_sync_version = 1 + coalesce((SELECT max(deleted_version) FROM category_deletion WHERE name = new.name), 0),
+        state_sync_modified_at = CAST(strftime('%s', 'now') AS INTEGER)
+    WHERE id = new.id;
+END;
+
+CREATE TRIGGER category_sync_updated AFTER UPDATE OF name, `order`, flags ON category
+WHEN new.id > 0 AND (new.name != old.name OR new.`order` != old.`order` OR new.flags != old.flags)
+BEGIN
+    UPDATE category SET state_sync_version = state_sync_version + 1, state_sync_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = new.id;
+END;
+
+CREATE TRIGGER category_sync_deleted AFTER DELETE ON category
+WHEN old.state_sync_uid != 0
+BEGIN
+    INSERT OR REPLACE INTO category_deletion(uid, name, deleted_version, pending)
+    VALUES (old.state_sync_uid, old.name, old.state_sync_version, 1);
+END;
+
+getSyncCategories:
+SELECT id, name, `order`, flags, state_sync_uid, state_sync_version, state_sync_modified_at
+FROM category
+WHERE id > 0
+ORDER BY `order`;
+
+setSyncState:
+UPDATE category
+SET state_sync_uid = :uid, state_sync_version = :version, state_sync_modified_at = :modifiedAt
+WHERE id = :id;
+
+insertReturningId:
+INSERT INTO category(name, `order`, flags)
+VALUES (:name, (SELECT coalesce(max(`order`), -1) + 1 FROM category), :flags)
+RETURNING id;
+
+getPendingDeletions:
+SELECT uid FROM category_deletion WHERE pending = 1;
+
+markDeletionsSent:
+UPDATE category_deletion SET pending = 0 WHERE uid IN :uids;
 
 getCategory:
 SELECT id, name, `order`, flags, hidden

@@ -11,9 +11,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 import tachiyomi.data.Database
+import tachiyomi.domain.backup.model.RestoreMerge
 import tachiyomi.domain.backup.model.RestoredHistory
 import tachiyomi.domain.backup.model.RestoredManga
+import tachiyomi.domain.backup.model.SyncStamp
 import tachiyomi.domain.backup.repository.RestoreRepository
+import tachiyomi.domain.category.repository.CategoryRepository
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ContentAccess
 import tachiyomi.domain.chapter.repository.ChapterRepository
@@ -33,34 +36,92 @@ class RestoreRepositoryImpl(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
     private val trackRepository: TrackRepository,
+    private val categoryRepository: CategoryRepository,
 ) : RestoreRepository {
 
-    override suspend fun restoreManga(entries: List<RestoredManga>, update: suspend (Manga) -> MangaUpdate) {
+    override suspend fun restoreManga(
+        entries: List<RestoredManga>,
+        merge: RestoreMerge,
+        update: suspend (Manga) -> MangaUpdate,
+    ) {
         database.transaction {
             entries.forEach { entry ->
                 // A cancelled restore stops between entries and rolls the whole batch back
                 currentCoroutineContext().ensureActive()
-                val _ = mangaRepository.update(update(restore(entry)))
+                val _ = mangaRepository.update(update(restore(entry, merge)))
             }
         }
     }
 
-    private suspend fun restore(entry: RestoredManga): Manga {
+    private suspend fun restore(entry: RestoredManga, merge: RestoreMerge): Manga {
         val dbManga = mangaRepository.getMangaByUrlAndSourceId(entry.manga.url, entry.manga.source)
+        // Read before writing anything, as the writes below stamp the current time
+        val local = dbManga
+            ?.let { database.mangaQueries.getSyncState(it.id).awaitAsOne() }
+            ?.let { SyncStamp(it.state_sync_version, it.state_library_modified_at) }
+            ?: SyncStamp()
+        val remote = entry.libraryStamp
+        // Which side's library state to take; neither if this isn't a sync or they are level
+        val ahead = merge.compare(local, remote)
+        val takeRemote = ahead > 0
+        val keepLocal = ahead < 0
+
         val manga = if (dbManga == null) {
             entry.manga.copy(id = insertManga(entry.manga))
         } else {
-            updateManga(mergeManga(entry.manga, dbManga))
+            val merged = mergeManga(entry.manga, dbManga)
+            updateManga(
+                when {
+                    // v2 versions the per-entry settings along with the library state; v1 doesn't time them
+                    takeRemote && merge == RestoreMerge.HIGHEST_VERSION -> merged.copy(
+                        favoriteAt = entry.manga.favoriteAt,
+                        viewerFlags = entry.manga.viewerFlags,
+                        chapterFlags = entry.manga.chapterFlags,
+                        notes = entry.manga.notes,
+                    )
+                    takeRemote -> merged.copy(favoriteAt = entry.manga.favoriteAt)
+                    keepLocal -> merged.copy(favoriteAt = dbManga.favoriteAt)
+                    else -> merged
+                },
+            )
         }
 
-        if (entry.categoryIds.isNotEmpty()) {
-            mangaRepository.setMangaCategories(manga.id, entry.categoryIds)
+        val localCategories = categoryRepository.getCategoriesByMangaIds(listOf(manga.id))[manga.id]
+            .orEmpty()
+            .map { it.id }
+        val categories = when {
+            dbManga == null || takeRemote -> entry.categoryIds
+            keepLocal -> localCategories
+            merge != RestoreMerge.ADD -> (localCategories + entry.categoryIds).distinct()
+            else -> entry.categoryIds.ifEmpty { localCategories }
         }
-        restoreChapters(manga, entry.chapters)
+        // Rewriting an unchanged set would still count as a change
+        if (categories.toSet() != localCategories.toSet()) {
+            mangaRepository.setMangaCategories(manga.id, categories)
+        }
+        // A new entry takes the stamp it came with; a sync leaves both sides agreeing
+        if (dbManga == null || merge != RestoreMerge.ADD) {
+            val stamp = merge.combine(local, remote)
+            database.mangaQueries.setSyncState(stamp.version, stamp.modifiedAt, manga.id)
+        }
+
+        restoreChapters(manga, entry.chapters, entry.progressStamps, merge)
         restoreTracking(manga, entry.tracks)
         restoreHistory(manga, entry.history)
         restoreExcludedScanlators(manga, entry.excludedScanlators)
         return manga
+    }
+
+    /** Positive if [remote] is ahead of [local], negative if it is behind. */
+    private fun RestoreMerge.compare(local: SyncStamp, remote: SyncStamp): Int = when (this) {
+        RestoreMerge.ADD -> 0
+        RestoreMerge.NEWEST_CHANGE -> remote.modifiedAt.compareTo(local.modifiedAt)
+        RestoreMerge.HIGHEST_VERSION -> remote.compareTo(local)
+    }
+
+    private fun RestoreMerge.combine(local: SyncStamp, remote: SyncStamp): SyncStamp = when (this) {
+        RestoreMerge.HIGHEST_VERSION -> maxOf(local, remote)
+        else -> SyncStamp(max(local.version, remote.version), max(local.modifiedAt, remote.modifiedAt))
     }
 
     private fun mergeManga(manga: Manga, dbManga: Manga): Manga {
@@ -173,7 +234,15 @@ class RestoreRepositoryImpl(
             .awaitAsOne()
     }
 
-    private suspend fun restoreChapters(manga: Manga, restoredChapters: List<Chapter>) {
+    private suspend fun restoreChapters(
+        manga: Manga,
+        restoredChapters: List<Chapter>,
+        remoteStamps: Map<String, SyncStamp>,
+        merge: RestoreMerge,
+    ) {
+        val localStamps = database.chapterQueries.getSyncStateByMangaIds(listOf(manga.id))
+            .awaitAsList()
+            .associate { it.remote_url to SyncStamp(it.state_sync_version, it.state_progress_modified_at) }
         val dbChaptersByUrl = chapterRepository.getChapterByMangaId(manga.id)
             .associateBy { it.url }
 
@@ -195,18 +264,30 @@ class RestoreRepositoryImpl(
                     ?: // New chapter
                     return@mapNotNull chapter
 
+                val ahead = merge.compare(
+                    local = localStamps[chapter.url] ?: SyncStamp(),
+                    remote = remoteStamps[chapter.url] ?: SyncStamp(),
+                )
+                // This device is further on than the other one
+                if (ahead < 0) return@mapNotNull null
+
                 if (chapter.forComparison() == dbChapter.forComparison()) {
                     // Same state; skip
                     return@mapNotNull null
                 }
 
+                val takeRemote = ahead > 0
                 chapter
                     .copyFrom(dbChapter)
                     .copy(
                         id = dbChapter.id,
-                        read = chapter.read || dbChapter.read,
-                        bookmark = chapter.bookmark || dbChapter.bookmark,
-                        lastPageRead = max(chapter.lastPageRead, dbChapter.lastPageRead),
+                        read = if (takeRemote) chapter.read else chapter.read || dbChapter.read,
+                        bookmark = if (takeRemote) chapter.bookmark else chapter.bookmark || dbChapter.bookmark,
+                        lastPageRead = if (takeRemote) {
+                            chapter.lastPageRead
+                        } else {
+                            max(chapter.lastPageRead, dbChapter.lastPageRead)
+                        },
                         dateFetch = dbChapter.dateFetch,
                         sourceOrder = dbChapter.sourceOrder,
                         // Merge both backup and local data with local winning
@@ -216,7 +297,7 @@ class RestoreRepositoryImpl(
             .partition { it.id > 0 }
 
         newChapters.forEach { chapter ->
-            database.chapterQueries.insertReturningId(
+            val id = database.chapterQueries.insertReturningId(
                 mangaId = chapter.mangaId,
                 remoteUrl = chapter.url,
                 remoteName = chapter.name,
@@ -239,6 +320,10 @@ class RestoreRepositoryImpl(
                 remoteMemo = chapter.memo,
             )
                 .awaitAsOneOrNull()
+            val stamp = remoteStamps[chapter.url]
+            if (id != null && stamp != null) {
+                database.chapterQueries.setSyncState(stamp.version, stamp.modifiedAt, id)
+            }
         }
         existingChapters.forEach { chapter ->
             database.chapterQueries.updateFromBackup(
@@ -248,6 +333,20 @@ class RestoreRepositoryImpl(
                 id = chapter.id,
                 remoteMemo = chapter.memo,
             )
+        }
+
+        if (merge != RestoreMerge.ADD) {
+            // The writes above counted as new changes; a sync has to leave the stamp of the change really made
+            val written = existingChapters.mapTo(mutableSetOf()) { it.url }
+            restoredChapters.map { it.url }.distinct().forEach { url ->
+                val dbChapter = dbChaptersByUrl[url] ?: return@forEach
+                val local = localStamps[url] ?: SyncStamp()
+                val remote = remoteStamps[url] ?: SyncStamp()
+                if (url in written || merge.compare(local, remote) > 0) {
+                    val stamp = merge.combine(local, remote)
+                    database.chapterQueries.setSyncState(stamp.version, stamp.modifiedAt, dbChapter.id)
+                }
+            }
         }
     }
 
