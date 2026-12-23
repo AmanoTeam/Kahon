@@ -673,6 +673,26 @@
     <!-- Sync section -->
     <string name="syncing_library">Syncing library</string>
     <string name="library_sync_complete">Library sync complete</string>
+    <string name="sync_group_title">Sync (SyncYomi)</string>
+    <string name="sync_server_address">Server address</string>
+    <string name="sync_api_key">API key</string>
+    <string name="sync_api_key_summary">From the SyncYomi web page</string>
+    <string name="sync_automatically">Sync automatically</string>
+    <string name="sync_automatically_summary">After changes, when you open or leave the app, and in the background</string>
+    <string name="sync_interval">Background sync interval</string>
+    <string name="sync_every_15min">Every 15 minutes</string>
+    <string name="sync_every_30min">Every 30 minutes</string>
+    <string name="sync_every_hour">Every hour</string>
+    <string name="sync_every_3hour">Every 3 hours</string>
+    <string name="sync_legacy">Legacy sync (v1)</string>
+    <string name="sync_legacy_summary">For servers older than SyncYomi 1.9. This device does the merging.</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_never">Not synced yet</string>
+    <string name="sync_succeeded">Synced</string>
+    <string name="sync_failed">Sync failed: %s</string>
+    <string name="sync_not_configured">Set the server address and API key first</string>
+    <string name="sync_conflict">Another device kept syncing at the same time, try again</string>
+    <string name="sync_no_v2">This server has no sync v2, turn on legacy sync</string>
 
       <!-- Advanced section -->
     <string name="pref_ad_blocking">Ad blocking</string>

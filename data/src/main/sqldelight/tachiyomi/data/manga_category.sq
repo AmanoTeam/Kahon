@@ -10,6 +10,26 @@ CREATE TABLE manga_category(
 
 CREATE INDEX manga_category_category_id_index ON manga_category(category_id);
 
+CREATE TRIGGER manga_category_added AFTER INSERT ON manga_category
+BEGIN
+    UPDATE manga SET state_library_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = new.manga_id;
+END;
+
+CREATE TRIGGER manga_category_removed AFTER DELETE ON manga_category
+BEGIN
+    UPDATE manga SET state_library_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = old.manga_id;
+END;
+
+CREATE TRIGGER manga_category_added_version AFTER INSERT ON manga_category
+BEGIN
+    UPDATE manga SET state_sync_version = state_sync_version + 1 WHERE id = new.manga_id;
+END;
+
+CREATE TRIGGER manga_category_removed_version AFTER DELETE ON manga_category
+BEGIN
+    UPDATE manga SET state_sync_version = state_sync_version + 1 WHERE id = old.manga_id;
+END;
+
 insert:
 INSERT INTO manga_category(manga_id, category_id)
 VALUES (:mangaId, :categoryId)

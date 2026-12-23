@@ -46,6 +46,7 @@ import eu.kanade.tachiyomi.data.backup.create.BackupCreateWorker
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreWorker
 import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
+import eu.kanade.tachiyomi.data.sync.SyncWorker
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.launchOrToast
 import eu.kanade.tachiyomi.util.system.toast
@@ -106,8 +107,62 @@ data object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
 
             getBackupAndRestoreGroup(backupPreferences = backupPreferences),
+            getSyncGroup(),
             getDataGroup(),
             getExportGroup(),
+        )
+    }
+
+    @Composable
+    private fun getSyncGroup(): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val syncPreferences = remember { context.appGraph.syncPreferences }
+        val lastResult by syncPreferences.lastResult.collectAsState()
+        val autoSync by syncPreferences.autoSync.collectAsState()
+
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.sync_group_title),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = syncPreferences.serverUrl,
+                    title = stringResource(MR.strings.sync_server_address),
+                ),
+                Preference.PreferenceItem.EditTextPreference(
+                    preference = syncPreferences.apiKey,
+                    title = stringResource(MR.strings.sync_api_key),
+                    subtitle = stringResource(MR.strings.sync_api_key_summary),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = syncPreferences.autoSync,
+                    title = stringResource(MR.strings.sync_automatically),
+                    subtitle = stringResource(MR.strings.sync_automatically_summary),
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = syncPreferences.syncInterval,
+                    entries = mapOf(
+                        0 to stringResource(MR.strings.off),
+                        15 to stringResource(MR.strings.sync_every_15min),
+                        30 to stringResource(MR.strings.sync_every_30min),
+                        60 to stringResource(MR.strings.sync_every_hour),
+                        180 to stringResource(MR.strings.sync_every_3hour),
+                        360 to stringResource(MR.strings.update_6hour),
+                        720 to stringResource(MR.strings.update_12hour),
+                        1440 to stringResource(MR.strings.update_24hour),
+                    ),
+                    title = stringResource(MR.strings.sync_interval),
+                    visible = autoSync,
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = syncPreferences.legacySync,
+                    title = stringResource(MR.strings.sync_legacy),
+                    subtitle = stringResource(MR.strings.sync_legacy_summary),
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.sync_now),
+                    subtitle = lastResult.ifEmpty { stringResource(MR.strings.sync_never) },
+                    onClick = { SyncWorker.start(context.workManager) },
+                ),
+            ),
         )
     }
 

@@ -45,6 +45,7 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher
 import eu.kanade.tachiyomi.data.coil.MangaCoverKeyer
 import eu.kanade.tachiyomi.data.coil.MangaKeyer
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.sync.SyncWorker
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.KAD_PROXY_HOST
 import eu.kanade.tachiyomi.network.KadProxy
@@ -58,10 +59,17 @@ import eu.kanade.tachiyomi.util.system.animatorDurationScale
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.notify
+import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
@@ -76,7 +84,9 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.backup.repository.SyncStateRepository
 import tachiyomi.domain.source.service.SourceManager
+import tachiyomi.domain.sync.SyncPreferences
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.widget.WidgetManager
 import uy.kohesive.injekt.Injekt
@@ -84,6 +94,7 @@ import uy.kohesive.injekt.api.InjektScope
 import java.security.Security
 import kotlin.concurrent.thread
 import mihon.icons.materialsymbols.R as MaterialSymbolsR
+import kotlin.time.Duration.Companion.seconds
 
 class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factory, GraphProvider<AppGraph> {
 
@@ -111,6 +122,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     @Inject private lateinit var extensionManager: Lazy<ExtensionManager>
 
     @Inject private lateinit var widgetManager: WidgetManager
+
+    @Inject private lateinit var syncPreferences: SyncPreferences
+
+    @Inject private lateinit var syncStateRepository: Lazy<SyncStateRepository>
 
     @Inject private lateinit var migrations: Set<Migration>
 
@@ -197,6 +212,16 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         setAppCompatDelegateThemeMode(uiPreferences.themeMode.get())
 
+        if (isMainProcess) {
+            combine(syncPreferences.autoSync.changes(), syncPreferences.syncInterval.changes()) { auto, minutes ->
+                if (auto) minutes else 0
+            }
+                .distinctUntilChanged()
+                .onEach { SyncWorker.schedule(workManager, it) }
+                .launchIn(scope)
+            syncOnLibraryChanges()
+        }
+
         // Updates widget update
         widgetManager.init(scope)
 
@@ -253,6 +278,20 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
 
         initializeMigrator()
+    }
+
+    // Only v2 can send just what changed; v1 would move the whole library every time
+    @OptIn(FlowPreview::class)
+    private fun syncOnLibraryChanges() {
+        // The repository opens the database, which is kept off the main thread
+        scope.launch(Dispatchers.IO) {
+            syncStateRepository.value.changeTotal()
+                .distinctUntilChanged()
+                .drop(1)
+                // Marking a whole list of chapters is one sync, not hundreds
+                .debounce(3.seconds)
+                .collect { if (!syncPreferences.legacySync.get()) SyncWorker.onLibraryChanged(workManager) }
+        }
     }
 
     private fun initializeMigrator() {
@@ -317,10 +356,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     override fun onStart(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStart(this)
+        if (isMainProcess) SyncWorker.onAppOpened(workManager)
     }
 
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped(this)
+        if (isMainProcess) SyncWorker.onAppLeft(workManager)
     }
 
     override fun getPackageName(): String {

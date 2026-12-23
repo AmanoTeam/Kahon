@@ -266,6 +266,8 @@ dependencies {
     implementation(libs.leakCanary.plumber)
 
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.sqldelight.async)
+    testImplementation(libs.sqldelight.sqliteDriver)
 }
 
 apollo {

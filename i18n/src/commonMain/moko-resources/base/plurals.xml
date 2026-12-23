@@ -129,4 +129,8 @@
         <item quantity="one">%1$d non-library entry in database</item>
         <item quantity="other">%1$d non-library entries in database</item>
     </plurals>
+    <plurals name="sync_restore_failed">
+        <item quantity="one">%d entry couldn\'t be restored</item>
+        <item quantity="other">%d entries couldn\'t be restored</item>
+    </plurals>
 </resources>

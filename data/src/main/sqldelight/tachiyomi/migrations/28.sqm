@@ -1,0 +1,135 @@
+-- Sync only what changed, soon after it changes.
+
+-- Which titles a sync still has to send. revision moves with every change, so one made while a sync is
+-- running is not forgotten when that sync finishes.
+CREATE TABLE sync_change(
+    manga_id INTEGER NOT NULL PRIMARY KEY,
+    revision INTEGER NOT NULL
+);
+
+-- Counts the changes worth syncing for straight away, which turning a page is not
+CREATE TABLE sync_event(
+    id INTEGER NOT NULL PRIMARY KEY,
+    total INTEGER NOT NULL
+);
+
+INSERT INTO sync_event(id, total) VALUES (0, 0);
+
+CREATE TRIGGER sync_chapter_marked AFTER UPDATE OF user_read, user_bookmark ON chapter
+WHEN new.user_read != old.user_read OR new.user_bookmark != old.user_bookmark
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_chapter_page AFTER UPDATE OF user_last_page_read ON chapter
+WHEN new.user_last_page_read != old.user_last_page_read
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER sync_history_added AFTER INSERT ON history
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER sync_history_updated AFTER UPDATE ON history
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+END;
+
+CREATE TRIGGER sync_manga_updated AFTER UPDATE OF user_favorite_at, user_reader_flags, user_chapter_flags, user_notes ON manga
+WHEN (new.user_favorite_at IS NULL AND old.user_favorite_at IS NOT NULL)
+    OR (new.user_favorite_at IS NOT NULL AND old.user_favorite_at IS NULL)
+    OR new.user_reader_flags != old.user_reader_flags
+    OR new.user_chapter_flags != old.user_chapter_flags
+    OR new.user_notes != old.user_notes
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_manga_category_added AFTER INSERT ON manga_category
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_manga_category_removed AFTER DELETE ON manga_category
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT old.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = old.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = old.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_track_added AFTER INSERT ON manga_track
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_track_updated AFTER UPDATE ON manga_track
+WHEN new.remote_id != old.remote_id OR new.last_chapter_read != old.last_chapter_read
+    OR new.status != old.status OR new.score != old.score
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_track_removed AFTER DELETE ON manga_track
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT old.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = old.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = old.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_scanlator_excluded AFTER INSERT ON excluded_scanlator
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT new.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = new.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = new.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_scanlator_included AFTER DELETE ON excluded_scanlator
+BEGIN
+    INSERT INTO sync_change(manga_id, revision) SELECT old.manga_id, 0
+    WHERE NOT EXISTS (SELECT 1 FROM sync_change WHERE manga_id = old.manga_id);
+    UPDATE sync_change SET revision = revision + 1 WHERE manga_id = old.manga_id;
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_category_added AFTER INSERT ON category
+WHEN new.id > 0
+BEGIN
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_category_changed AFTER UPDATE OF name, `order`, flags ON category
+WHEN new.id > 0 AND (new.name != old.name OR new.`order` != old.`order` OR new.flags != old.flags)
+BEGIN
+    UPDATE sync_event SET total = total + 1;
+END;
+
+CREATE TRIGGER sync_category_removed AFTER DELETE ON category
+BEGIN
+    UPDATE sync_event SET total = total + 1;
+END;

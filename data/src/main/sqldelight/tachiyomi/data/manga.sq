@@ -47,10 +47,40 @@ CREATE TABLE manga(
     state_chapter_fetch_interval INTEGER NOT NULL,
     state_cover_last_modified INTEGER AS Instant,
     state_initialized INTEGER AS Boolean NOT NULL,
+    state_library_modified_at INTEGER NOT NULL DEFAULT 0,
+    state_sync_version INTEGER NOT NULL DEFAULT 0,
     UNIQUE(source_id, remote_url)
 );
 
 CREATE INDEX manga_user_favorite_at_index ON manga(user_favorite_at) WHERE user_favorite_at IS NOT NULL;
+
+CREATE TRIGGER manga_library_modified AFTER UPDATE OF user_favorite_at ON manga
+WHEN (new.user_favorite_at IS NULL AND old.user_favorite_at IS NOT NULL)
+    OR (new.user_favorite_at IS NOT NULL AND old.user_favorite_at IS NULL)
+BEGIN
+    UPDATE manga SET state_library_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = new.id;
+END;
+
+CREATE TRIGGER manga_sync_version
+AFTER UPDATE OF user_favorite_at, user_reader_flags, user_chapter_flags, user_notes ON manga
+WHEN (new.user_favorite_at IS NULL AND old.user_favorite_at IS NOT NULL)
+    OR (new.user_favorite_at IS NOT NULL AND old.user_favorite_at IS NULL)
+    OR new.user_reader_flags != old.user_reader_flags
+    OR new.user_chapter_flags != old.user_chapter_flags
+    OR new.user_notes != old.user_notes
+BEGIN
+    UPDATE manga SET state_sync_version = state_sync_version + 1 WHERE id = new.id;
+END;
+
+getSyncState:
+SELECT state_sync_version, state_library_modified_at FROM manga WHERE id = :id;
+
+getSyncStateByIds:
+SELECT id, state_sync_version, state_library_modified_at FROM manga
+WHERE id IN :ids AND (state_sync_version > 0 OR state_library_modified_at > 0);
+
+setSyncState:
+UPDATE manga SET state_sync_version = :version, state_library_modified_at = :modifiedAt WHERE id = :id;
 
 getMangaById:
 SELECT
@@ -100,11 +130,14 @@ SELECT
     state_cover_last_modified, state_initialized
 FROM manga
 WHERE user_favorite_at IS NULL
-AND EXISTS (
-    SELECT 1
-    FROM chapter
-    WHERE chapter.manga_id = manga.id
-    AND (user_read = 1 OR user_last_page_read != 0)
+AND (
+    state_library_modified_at > 0
+    OR EXISTS (
+        SELECT 1
+        FROM chapter
+        WHERE chapter.manga_id = manga.id
+        AND (user_read = 1 OR user_last_page_read != 0 OR state_progress_modified_at > 0)
+    )
 );
 
 getSourceIdWithFavoriteCount:

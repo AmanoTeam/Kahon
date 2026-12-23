@@ -1,0 +1,30 @@
+-- Sync: remember when the user last changed something, so the newest change can win.
+-- Times are in seconds; 0 means "not changed since this was added".
+
+ALTER TABLE manga ADD COLUMN state_library_modified_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chapter ADD COLUMN state_progress_modified_at INTEGER NOT NULL DEFAULT 0;
+
+CREATE TRIGGER manga_library_modified AFTER UPDATE OF user_favorite_at ON manga
+WHEN (new.user_favorite_at IS NULL AND old.user_favorite_at IS NOT NULL)
+    OR (new.user_favorite_at IS NOT NULL AND old.user_favorite_at IS NULL)
+BEGIN
+    UPDATE manga SET state_library_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = new.id;
+END;
+
+CREATE TRIGGER manga_category_added AFTER INSERT ON manga_category
+BEGIN
+    UPDATE manga SET state_library_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = new.manga_id;
+END;
+
+CREATE TRIGGER manga_category_removed AFTER DELETE ON manga_category
+BEGIN
+    UPDATE manga SET state_library_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = old.manga_id;
+END;
+
+CREATE TRIGGER chapter_progress_modified AFTER UPDATE OF user_read, user_bookmark, user_last_page_read ON chapter
+WHEN new.user_read != old.user_read
+    OR new.user_bookmark != old.user_bookmark
+    OR new.user_last_page_read != old.user_last_page_read
+BEGIN
+    UPDATE chapter SET state_progress_modified_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = new.id;
+END;
